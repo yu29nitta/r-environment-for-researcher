@@ -1,0 +1,108 @@
+---
+title: "Hypertension Simulation Study Report"
+date: "`r Sys.Date()`"
+output: 
+  html_document:
+    toc: true
+    theme: cerulean
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+library(tidyverse)
+library(gtsummary)
+library(gt)
+```
+
+## 1. Introduction
+
+This report presents a simulation study of 100 patients to investigate factors associated with hypertension control.
+
+## 2. Methods
+
+### 2.1 Data Simulation
+
+We simulated data for 100 patients with the following variables:
+- **Age**: Traditionally distributed (Mean=60, SD=10)
+- **Sex**: Probabilistic assignment (50% Female)
+- **BMI**: Traditionally distributed (Mean=25, SD=4)
+- **Treatment**: Randomized assignment (50% Treatment A)
+- **Outcome (Hypertension Control)**: Binary outcome generated using a logistic model:
+  $$ \text{logit}(p) = -2 + 0.05 \times \text{Age} + 0.1 \times \text{BMI} - 0.5 \times I(\text{Sex=Male}) - 1.2 \times I(\text{Treatment=Yes}) $$
+
+```{r data-generation}
+set.seed(123)
+n <- 100
+
+data <- tibble(
+  id = 1:n,
+  age = rnorm(n, mean = 60, sd = 10),
+  sex = sample(c("Female", "Male"), n, replace = TRUE, prob = c(0.5, 0.5)),
+  bmi = rnorm(n, mean = 28, sd = 4),
+  treatment = sample(c("No", "Yes"), n, replace = TRUE, prob = c(0.5, 0.5))
+) %>%
+  mutate(
+    # Log-odds for poor control (Outcome = 1 means Uncontrolled Hypertension)
+    # Higher Age, Higher BMI -> Higher Risk
+    # Male -> Slight Risk decrease (just for simulation sake)
+    # Treatment Yes -> Lower Risk
+    logit_p = -5 + 0.08 * age + 0.15 * bmi - 0.5 * (sex == "Male") - 1.5 * (treatment == "Yes"),
+    prob = plogis(logit_p),
+    outcome_uncontrolled = rbinom(n, 1, prob)
+  ) %>%
+  mutate(
+    outcome_label = factor(outcome_uncontrolled, levels = c(0, 1), labels = c("Controlled", "Uncontrolled"))
+  )
+```
+
+## 3. Results
+
+### 3.1 Baseline Characteristics
+
+Table 1 shows the baseline characteristics of the simulated population, stratified by hypertension control status.
+
+```{r table1}
+data %>%
+  select(age, sex, bmi, treatment, outcome_label) %>%
+  tbl_summary(
+    by = outcome_label,
+    statistic = list(all_continuous() ~ "{mean} ({sd})", all_categorical() ~ "{n} ({p}%)"),
+    label = list(
+      age ~ "Age (years)",
+      sex ~ "Sex",
+      bmi ~ "BMI (kg/m^2)",
+      treatment ~ "Treatment Received"
+    )
+  ) %>%
+  add_p() %>%
+  add_overall() %>%
+  modify_header(label = "**Variable**") %>%
+  bold_labels()
+```
+
+### 3.2 Logistic Regression Analysis
+
+We performed a logistic regression to identify factors associated with uncontrolled hypertension.
+
+```{r regression}
+model <- glm(outcome_uncontrolled ~ age + sex + bmi + treatment, data = data, family = binomial)
+
+tbl_regression(model, exponentiate = TRUE) %>%
+  bold_p() %>%
+  bold_labels() %>%
+  italicize_levels()
+```
+
+### 3.3 Visualizations
+
+Figure 1 illustrates the distribution of BMI by Hypertension Control status.
+
+```{r plots, fig.cap="Figure 1: BMI Distribution by Control Status"}
+ggplot(data, aes(x = outcome_label, y = bmi, fill = outcome_label)) +
+  geom_boxplot() +
+  labs(title = "BMI by Hypertension Control Status",
+       x = "Status",
+       y = "BMI") +
+  theme_minimal() +
+  scale_fill_brewer(palette = "Pastel1")
+```
